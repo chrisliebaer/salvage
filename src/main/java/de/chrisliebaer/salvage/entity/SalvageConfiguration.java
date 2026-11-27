@@ -1,14 +1,14 @@
 package de.chrisliebaer.salvage.entity;
 
 import com.github.dockerjava.api.command.InspectContainerResponse;
-import lombok.extern.slf4j.Slf4j;
+import lombok.extern.log4j.Log4j2;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 
-@Slf4j
+@Log4j2
 public record SalvageConfiguration(String hostname, String ownContainerId, List<SalvageTide> tides, HashMap<String, SalvageCrane> cranes) {
 	
 	private static final String ENV_HOSTNAME = "MACHINE";

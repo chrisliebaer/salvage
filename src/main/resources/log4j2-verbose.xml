@@ -3,7 +3,7 @@
 	<Appenders>
 		<Console name="Console" target="SYSTEM_OUT">
 			<PatternLayout
-					pattern="%highlight{[%d{HH:mm:ss]}[%p{length=3}][%c{1}] %m%n}{FATAL=black, ERROR=red, WARN=yellow, INFO=green, DEBUG=blue, TRACE=white}"
+					pattern="%highlight{[%d{HH:mm:ss]}[%p{length=3}][%t][%c{1}] %notEmpty{%X }%m%n}{FATAL=black, ERROR=red, WARN=yellow, INFO=green, DEBUG=blue, TRACE=white}"
 					disableAnsi="false"/>
 		</Console>
 	</Appenders>

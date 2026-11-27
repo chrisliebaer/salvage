@@ -4,7 +4,7 @@ import com.github.dockerjava.api.DockerClient;
 import com.github.dockerjava.api.command.InspectContainerResponse;
 import de.chrisliebaer.salvage.entity.SalvageContainer;
 import lombok.AllArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import lombok.extern.log4j.Log4j2;
 
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -13,7 +13,7 @@ import java.util.Map;
  * This class is responsible for changing and maintaining the state of containers during backups. It implements AutoCloseable to be able to roll back the state of
  * containers in all cases.
  */
-@Slf4j
+@Log4j2
 @AllArgsConstructor
 public class StateTransaction implements AutoCloseable {
 	

@@ -5,7 +5,7 @@ import de.chrisliebaer.salvage.entity.ReportingUrlStore;
 import de.chrisliebaer.salvage.entity.SalvageCrane;
 import de.chrisliebaer.salvage.entity.SalvageTide;
 import de.chrisliebaer.salvage.entity.SalvageVolume;
-import lombok.extern.slf4j.Slf4j;
+import lombok.extern.log4j.Log4j2;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.text.StringEscapeUtils;
 import org.apache.logging.log4j.core.lookup.StrSubstitutor;
@@ -24,7 +24,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 @SuppressWarnings("ReturnOfNull")
-@Slf4j
+@Log4j2
 public class WebhookReporter implements CaptainHook {
 	
 	private static final String AVATAR_URL = "https://raw.githubusercontent.com/chrisliebaer/salvage/master/logo.png";
