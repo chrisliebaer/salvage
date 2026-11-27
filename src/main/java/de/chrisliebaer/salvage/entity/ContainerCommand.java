@@ -3,7 +3,6 @@ package de.chrisliebaer.salvage.entity;
 import com.github.dockerjava.api.DockerClient;
 import lombok.extern.log4j.Log4j2;
 
-import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 
@@ -33,17 +32,14 @@ public record ContainerCommand(List<String> command, String user) {
 		// and then run it
 		var callback = client.execStartCmd(exec.getId())
 				.withDetach(false) // always stay attached, so we get to know when process exits
-				.exec(new FrameCallback(frame -> {
-					var line = new String(frame.getPayload(), StandardCharsets.UTF_8).trim();
-					log.trace("[exec] {}", line);
-				}));
+				.exec(new FrameCallback((stream, line) -> log.info("command {} {}: {}", command, stream, line)));
 		callback.join();
 		
 		// check exit code
 		var execInspect = client.inspectExecCmd(exec.getId()).exec();
 		var exitCode = execInspect.getExitCodeLong();
 		if (exitCode == null)
-			throw new IllegalStateException("execution of command in container " + container.name() + " failed");
+			throw new IllegalStateException("execution of command " + command + " in container '" + container.name() + "' did not report an exit code");
 		
 		return exitCode;
 	}

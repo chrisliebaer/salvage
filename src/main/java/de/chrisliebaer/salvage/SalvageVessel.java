@@ -129,11 +129,11 @@ public class SalvageVessel {
 				.withStdOut(true)
 				.withStdErr(true)
 				.withFollowStream(true)
-				.exec(new FrameCallback(frame -> {
-					var line = new String(frame.getPayload(), StandardCharsets.UTF_8).trim();
+				.exec(new FrameCallback((stream, line) -> {
 					volumeLog.log(line);
-					log.debug("[{}@{}] {}", volume.name(), crane.name(), line);
+					log.info("crane '{}' {}: {}", crane.name(), stream, line);
 				}));
+		frameCallback.awaitStarted();
 		log.trace("starting backup container '{}' for volume '{}'", container.getId(), volume.name());
 		docker.startContainerCmd(container.getId()).exec();
 		var waitCallback = docker.waitContainerCmd(container.getId()).exec(new WaitContainerResultCallback());
