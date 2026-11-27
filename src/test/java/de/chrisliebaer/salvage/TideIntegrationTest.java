@@ -106,7 +106,6 @@ class TideIntegrationTest {
 		var received = webhooks.awaitExactly(1, WEBHOOK_TIMEOUT);
 		var tideFailure = single(received, Kind.TIDE_FAILURE);
 		assertEquals("Tide `" + TideSetup.TIDE + "` failed!", tideFailure.title());
-		assertContains(tideFailure.description(), "fatal error, check logs and report issue");
 		assertEquals(Map.of(), docker.readVolume(TARGET_VOLUME));
 		assertTrue(docker.containerState(workload).getRunning(), "workload container is not running");
 	}

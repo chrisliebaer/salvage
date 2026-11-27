@@ -5,6 +5,7 @@ import com.github.dockerjava.api.command.InspectContainerResponse;
 import com.github.dockerjava.api.command.InspectVolumeResponse;
 import com.github.dockerjava.api.command.PullImageResultCallback;
 import com.github.dockerjava.api.exception.NotFoundException;
+import com.github.dockerjava.api.model.Container;
 import com.github.dockerjava.core.DefaultDockerClientConfig;
 import com.github.dockerjava.core.DockerClientImpl;
 import com.github.dockerjava.httpclient5.ApacheDockerHttpClient;
@@ -75,13 +76,11 @@ public class SalvageService extends AbstractService {
 	private void serviceThreadEntry() {
 		try {
 			initialize();
+			notifyStarted();
+			loop();
 		} catch (Throwable e) {
 			notifyFailed(e);
-			return;
 		}
-		
-		notifyStarted();
-		loop();
 	}
 	
 	private void initialize() throws IOException, InterruptedException {
@@ -217,7 +216,7 @@ public class SalvageService extends AbstractService {
 		var start = Instant.now();
 		try {
 			executeTide(tide, nextExecution, tideLog);
-		} catch (IOException e) {
+		} catch (IOException | TideAbortedException e) {
 			log.error("failed to execute tide '{}'", tide.name(), e);
 			tideLog.failure(e);
 		} catch (InterruptedException e) {
@@ -226,13 +225,13 @@ public class SalvageService extends AbstractService {
 			return;
 		} catch (Throwable e) {
 			log.error("unexpected error while executing tide '{}', please report this issue", tide.name(), e);
-			tideLog.failure("fatal error, check logs and report issue");
+			tideLog.failure(e);
 		}
 		
 		doTideReporting(tideLog, hook);
 	}
 	
-	private void executeTide(SalvageTide tide, Instant executionStart, TideLog tideLog) throws IOException, InterruptedException {
+	private void executeTide(SalvageTide tide, Instant executionStart, TideLog tideLog) throws IOException, InterruptedException, TideAbortedException {
 		log.info("executing tide '{}'", tide.name());
 		tideLog.start();
 		
@@ -244,9 +243,13 @@ public class SalvageService extends AbstractService {
 				verifyCraneImage(docker, tide.crane());
 			} catch (ImagePullFailedException e) {
 				if (e.isPresent()) {
-					tideLog.failure("failed to pull crane '%s' image '%s' but local image is still present".formatted(tide.crane().name(), tide.crane().image()));
+					var message = "failed to pull crane '%s' image '%s' but local image is still present".formatted(tide.crane().name(), tide.crane().image());
+					log.error(message, e);
+					tideLog.failure(message);
 				} else {
-					tideLog.failure("failed to pull crane '%s' image '%s' no local image available".formatted(tide.crane().name(), tide.crane().image()));
+					var message = "failed to pull crane '%s' image '%s' no local image available".formatted(tide.crane().name(), tide.crane().image());
+					log.error(message, e);
+					tideLog.failure(message);
 					return;
 				}
 			}
@@ -303,7 +306,7 @@ public class SalvageService extends AbstractService {
 					
 					// prepare containers for backup using transaction tracking to provide the best effort in restoring container state in all circumstances
 					try (var transaction = new StateTransaction(docker)) {
-						backupGroup(tide, operation, group, transaction);
+						backupGroup(tide, operation, group, transaction, tideLog);
 						
 						// TODO if interrupted abort tide, probably should cancel vessel as well
 					}
@@ -342,13 +345,11 @@ public class SalvageService extends AbstractService {
 		
 		if (!failedVolumes.isEmpty() || !successfulVolumes.isEmpty()) {
 			// due to how tide volumes are requested, if there is at least one volume, we can assume that all volumes are present
-			var successfulVolumesStr = successfulVolumes.stream().map(SalvageVolume::name).collect(Collectors.joining(", "));
-			var failedVolumesStr = failedVolumes.stream().map(SalvageVolume::name).collect(Collectors.joining(", "));
 			log.error(
 					"tide '{}' failed partially. successfully backed up volumes: {}, failed volumes: {} (reason: {})",
 					tideLog.tide().name(),
-					successfulVolumesStr,
-					failedVolumesStr,
+					formatVolumeNames(successfulVolumes),
+					formatVolumeNames(failedVolumes),
 					tideResult.message());
 			hook.reportTideFailure(tideLog.tide(), successfulVolumes, failedVolumes, tideResult.message(), tideLog.stopWatch().duration());
 		} else {
@@ -360,42 +361,52 @@ public class SalvageService extends AbstractService {
 		// report for individual volumes is done in the volume log itself in order to have them closer to the actual time the volume was backed up
 	}
 	
-	private static void backupGroup(SalvageTide tide, BackupOperation operation, BackupGrouping.Group group, StateTransaction transaction) {
+	/**
+	 * @return comma separated names of the given volumes, or {@code none} if the list is empty
+	 */
+	private static String formatVolumeNames(List<SalvageVolume> volumes) {
+		if (volumes.isEmpty())
+			return "none";
+		return volumes.stream().map(SalvageVolume::name).collect(Collectors.joining(", "));
+	}
+	
+	private static void backupGroup(SalvageTide tide, BackupOperation operation, BackupGrouping.Group group, StateTransaction transaction, TideLog tideLog)
+			throws TideAbortedException {
 		
 		var containers = group.containers();
 		
 		// if an error occurs during preparation, we can simply abort the whole backup
-		try {
-			for (var container : containers) {
+		for (var container : containers) {
+			try {
 				ThreadContext.put("container", container.name());
 				log.debug("preparing container {} for backup", container.name());
 				transaction.prepare(container);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				throw new TideAbortedException("failed to establish pre backup state of container '" + container.name() + "' for tide '" + tide.name() + "'", e);
+			} catch (Throwable e) {
+				throw new TideAbortedException("failed to establish pre backup state of container '" + container.name() + "' for tide '" + tide.name() + "'", e);
+			} finally {
+				ThreadContext.remove("container");
 			}
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-			throw new IllegalStateException("failed to establish pre backup state for tide '" + tide.name() + "'", e);
-		} catch (Throwable e) {
-			throw new IllegalStateException("failed to establish pre backup state for tide '" + tide.name() + "'", e);
-		} finally {
-			ThreadContext.remove("container");
 		}
 		
 		// errors during backup operation can not be recovered, we will continue with the backup and hope for the best
 		try {
 			operation.backupVolumes(tide.crane(), group.volumes());
 		} catch (Throwable e) {
-			log.error("encountered error during backup of tide '{}'", tide.name(), e);
-			Thread.currentThread().interrupt();
+			log.error("encountered error during backup of volumes {} of tide '{}'", formatVolumeNames(group.volumes()), tide.name(), e);
 		}
 		
-		// error during finish state on containers need to be ignored, since we might be able to recover some containers
+		// errors during restore fail the tide, but must not prevent the restore of the remaining containers
 		for (var container : containers) {
 			try {
 				ThreadContext.put("container", container.name());
 				log.debug("restoring container {} to previous state", container.name());
 				transaction.restore(container);
 			} catch (Throwable e) {
-				log.warn("failed to restore post backup state for tide '{}' and container '{}'", tide.name(), container.name(), e);
+				log.error("failed to restore post backup state for tide '{}' and container '{}'", tide.name(), container.name(), e);
+				tideLog.failure(new IllegalStateException("failed to restore post backup state of container '" + container.name() + "' for tide '" + tide.name() + "'", e));
 			} finally {
 				ThreadContext.remove("container");
 			}
@@ -419,7 +430,7 @@ public class SalvageService extends AbstractService {
 		if (!list.isEmpty()) {
 			log.info("found {} leftover containers from previous runs, cleaning up", list.size());
 			for (var container : list) {
-				log.debug("removing leftover container {}", container.getId());
+				log.debug("removing leftover container {}", describeContainer(container));
 				docker.removeContainerCmd(container.getId())
 						.withForce(true)
 						.exec();
@@ -427,7 +438,7 @@ public class SalvageService extends AbstractService {
 		}
 	}
 	
-	private static Map<String, SalvageVolume> getVolumeNamesForTide(DockerClient docker, SalvageTide tide) {
+	private static Map<String, SalvageVolume> getVolumeNamesForTide(DockerClient docker, SalvageTide tide) throws TideAbortedException {
 		var tideLabel = LABEL_CONTAINER_TIDE_MAP_PREFIX + tide.name();
 		var map = new HashMap<String, SalvageVolume>();
 		
@@ -439,13 +450,14 @@ public class SalvageService extends AbstractService {
 		
 		// resolve volume names in respect to container compose project
 		for (var container : containers) {
+			var containerDescription = describeContainer(container);
 			var labels = container.getLabels();
 			var volumeNames = labels.get(tideLabel).split(",");
-			log.trace("container '{}' is mapping volumes to tide '{}' via labels: {}", container.getId(), tide.name(), volumeNames);
+			log.trace("container {} is mapping volumes to tide '{}' via label '{}': {}", containerDescription, tide.name(), tideLabel, volumeNames);
 			
 			var project = labels.get(COMPOSE_LABEL_PROJECT);
 			if (project == null) {
-				log.warn("container '{}' is not part of a project, only project containers can be used for volume mapping", container.getId());
+				log.warn("container {} is not part of a project, only project containers can be used for volume mapping", containerDescription);
 				continue;
 			}
 			
@@ -454,7 +466,12 @@ public class SalvageService extends AbstractService {
 				if (volumeName.startsWith("g:")) {
 					// perform global lookup using raw volume name
 					var globalName = volumeName.substring(2);
-					volume = docker.inspectVolumeCmd(globalName).exec();
+					try {
+						volume = docker.inspectVolumeCmd(globalName).exec();
+					} catch (NotFoundException e) {
+						throw new TideAbortedException("container %s requests volume '%s' via label '%s', but no volume named '%s' exists"
+								.formatted(containerDescription, volumeName, tideLabel, globalName), e);
+					}
 				} else {
 					log.trace("performing lookup volume '{}' in compose project '{}'", volumeName, project);
 					var volumes = docker.listVolumesCmd()
@@ -465,7 +482,8 @@ public class SalvageService extends AbstractService {
 							.exec().getVolumes();
 					
 					if (volumes.size() != 1) {
-						throw new IllegalArgumentException("expected exactly one volume in project '" + project + "' named '" + volumeName + "' but found " + volumes.size());
+						throw new TideAbortedException("container %s requests volume '%s' via label '%s', but expected exactly one volume in project '%s' named '%s' and found %d"
+								.formatted(containerDescription, volumeName, tideLabel, project, volumeName, volumes.size()));
 					}
 					
 					volume = volumes.getFirst();
@@ -502,7 +520,31 @@ public class SalvageService extends AbstractService {
 		return containers.getFirst().getId();
 	}
 	
+	/**
+	 * @return name and short id of the given container, formatted for log messages and error messages
+	 */
+	private static String describeContainer(Container container) {
+		var names = container.getNames();
+		if (names.length == 0)
+			throw new IllegalStateException("docker daemon returned container '" + container.getId() + "' without name");
+		return "'%s' (%s)".formatted(names[0], container.getId().substring(0, 12));
+	}
+	
 	private record NextTideExecution(SalvageTide tide, ZonedDateTime time) {}
+	
+	/**
+	 * Signals that a tide can not be executed due to the configuration or state of docker objects. The message describes the failure for the tide report.
+	 */
+	private static final class TideAbortedException extends Exception {
+		
+		private TideAbortedException(String message) {
+			super(message);
+		}
+		
+		private TideAbortedException(String message, Throwable cause) {
+			super(message, cause);
+		}
+	}
 	
 	private static final class ImagePullFailedException extends Exception {
 		
