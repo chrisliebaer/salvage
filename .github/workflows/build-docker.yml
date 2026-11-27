@@ -42,6 +42,9 @@ jobs:
           distribution: "temurin"
           cache: "gradle"
 
+      - name: Run tests
+        run: ./gradlew test
+
       - name: Docker meta
         id: meta
         uses: docker/metadata-action@v5
