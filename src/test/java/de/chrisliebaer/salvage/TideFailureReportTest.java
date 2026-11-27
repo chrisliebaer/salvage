@@ -81,6 +81,8 @@ class TideFailureReportTest {
 		var description = single(received, Kind.TIDE_FAILURE).description();
 		assertFalse(description.contains("fatal error"), "expected '" + description + "' to not report a fatal error");
 		assertContains(description, "container '/" + WORKLOAD + "'");
+		assertContains(description, "failed to establish pre backup state of container '/" + WORKLOAD + "'");
+		assertContains(description, "exited with code 1");
 	}
 
 	@Test

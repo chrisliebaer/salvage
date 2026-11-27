@@ -84,7 +84,7 @@ class ReportingIntegrationTest {
 		var received = webhooks.awaitExactly(1, WEBHOOK_TIMEOUT);
 		var tideFailure = single(received, Kind.TIDE_FAILURE);
 		assertContains(tideFailure.description(), "failed to pull crane 'test' image '" + TestDocker.CRANE_IMAGE + "' but local image is still present");
-		assertContains(tideFailure.description(), "fatal error, check logs and report issue");
+		assertContains(tideFailure.description(), "no volume named '" + MISSING_VOLUME + "' exists");
 	}
 
 	@Test

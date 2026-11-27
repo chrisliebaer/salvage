@@ -45,6 +45,11 @@ public class WebhookReporter implements CaptainHook {
 	 */
 	private static final int DESCRIPTION_TEMPLATE_TEXT_LIMIT = 100;
 	
+	/**
+	 * Maximum time from sending a webhook request until the response headers arrive.
+	 */
+	private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
+	
 	private static final String TEMPLATE_VOLUME_SUCCESS;
 	private static final String TEMPLATE_VOLUME_FAILURE;
 	private static final String TEMPLATE_TIDE_SUCCESS;
@@ -200,6 +205,7 @@ public class WebhookReporter implements CaptainHook {
 		HttpRequest req;
 		if (store.method() == ReportingUrlStore.Method.GET) {
 			req = HttpRequest.newBuilder(url)
+					.timeout(REQUEST_TIMEOUT)
 					.GET()
 					.build();
 		} else {
@@ -207,6 +213,7 @@ public class WebhookReporter implements CaptainHook {
 			StrSubstitutor sub = new StrSubstitutor(map);
 			var body = sub.replace(template);
 			req = HttpRequest.newBuilder(url)
+					.timeout(REQUEST_TIMEOUT)
 					.header("Content-Type", "application/json")
 					.POST(HttpRequest.BodyPublishers.ofString(body))
 					.build();
