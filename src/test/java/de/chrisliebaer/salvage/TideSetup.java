@@ -31,6 +31,15 @@ record TideSetup(String grouping, String craneOutput, int craneExitCode, String 
 	}
 	
 	/**
+	 * Returns the label of the root container that configures the given property of the crane of the tide.
+	 *
+	 * @param property crane property, such as {@code pullOnRun}
+	 */
+	static String craneLabel(String property) {
+		return "salvage.cranes." + CRANE + "." + property;
+	}
+	
+	/**
 	 * Creates the labels of the salvage root container. The root container also maps the volumes to the tide, which salvage only accepts from containers of a
 	 * compose project.
 	 *

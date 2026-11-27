@@ -27,7 +27,7 @@ public interface CaptainHook {
 	 *
 	 * @param volume   Volume that has been backed up.
 	 * @param crane    Crane that was used to back up the volume.
-	 * @param message  Message describing the failure or last message reported by the crane.
+	 * @param message  Message describing the failure, preceded by the most recent lines of crane output.
 	 * @param duration Duration of the backup up until the failure occurred.
 	 */
 	void reportVolumeFailure(SalvageVolume volume, SalvageCrane crane, String message, Duration duration);
