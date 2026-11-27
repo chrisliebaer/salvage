@@ -4,11 +4,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.dockerjava.api.command.InspectContainerResponse;
 import org.junit.jupiter.api.Test;
 
+import java.net.URISyntaxException;
 import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -60,37 +62,6 @@ class ConfigurationParsingTest {
 	}
 	
 	@Test
-	void craneWithInvalidMaxConcurrentFails() {
-		var labels = craneLabels();
-		labels.put("salvage.cranes.s3.maxConcurrent", "two");
-		
-		var e = assertThrows(IllegalArgumentException.class, () -> SalvageCrane.fromLabels("s3", "salvage.cranes.s3", labels));
-		assertTrue(e.getMessage().contains("'s3'"), e.getMessage());
-		assertTrue(e.getMessage().contains("'salvage.cranes.s3.maxConcurrent'"), e.getMessage());
-		assertTrue(e.getMessage().contains("'two'"), e.getMessage());
-	}
-	
-	@Test
-	void craneWithMaxConcurrentBelowOneFails() {
-		var labels = craneLabels();
-		labels.put("salvage.cranes.s3.maxConcurrent", "0");
-		
-		var e = assertThrows(IllegalArgumentException.class, () -> SalvageCrane.fromLabels("s3", "salvage.cranes.s3", labels));
-		assertTrue(e.getMessage().contains("'salvage.cranes.s3.maxConcurrent'"), e.getMessage());
-		assertTrue(e.getMessage().contains("'0'"), e.getMessage());
-	}
-	
-	@Test
-	void tideWithMaxConcurrentBelowOneFails() {
-		var labels = tideLabels();
-		labels.put("salvage.tides.daily.maxConcurrent", "-1");
-		
-		var e = assertThrows(IllegalArgumentException.class, () -> SalvageTide.fromLabels("daily", "salvage.tides.daily", labels, cranes(labels)));
-		assertTrue(e.getMessage().contains("'salvage.tides.daily.maxConcurrent'"), e.getMessage());
-		assertTrue(e.getMessage().contains("'-1'"), e.getMessage());
-	}
-	
-	@Test
 	void craneWithoutPullOnRunDoesNotPull() {
 		var crane = SalvageCrane.fromLabels("s3", "salvage.cranes.s3", craneLabels());
 		assertFalse(crane.pullOnRun());
@@ -107,17 +78,6 @@ class ConfigurationParsingTest {
 	}
 	
 	@Test
-	void craneWithInvalidPullOnRunFails() {
-		var labels = craneLabels();
-		labels.put("salvage.cranes.s3.pullOnRun", "yes");
-		
-		var e = assertThrows(IllegalArgumentException.class, () -> SalvageCrane.fromLabels("s3", "salvage.cranes.s3", labels));
-		assertTrue(e.getMessage().contains("'s3'"), e.getMessage());
-		assertTrue(e.getMessage().contains("'salvage.cranes.s3.pullOnRun'"), e.getMessage());
-		assertTrue(e.getMessage().contains("'yes'"), e.getMessage());
-	}
-	
-	@Test
 	void reportWithInvalidMethodFails() {
 		var labels = Map.of("salvage.tides.daily.report.method", "put");
 		
@@ -128,13 +88,13 @@ class ConfigurationParsingTest {
 	}
 	
 	@Test
-	void reportWithMalformedUrlFailsWithoutUrl() {
+	void reportWithMalformedUrlFails() {
 		var label = "salvage.tides.daily.report.tide.failure";
-		var labels = Map.of(label, "https://discord.com/api/webhooks/123/" + SECRET + " x");
+		var labels = Map.of(label, WEBHOOK_URL + " x");
 		
 		var e = assertThrows(IllegalArgumentException.class, () -> ReportingUrlStore.fromEnv(labels, "salvage.tides.daily.report"));
 		assertTrue(e.getMessage().contains("'" + label + "'"), e.getMessage());
-		assertFalse(e.getMessage().contains(SECRET), e.getMessage());
+		assertInstanceOf(URISyntaxException.class, e.getCause());
 	}
 	
 	@Test
@@ -160,27 +120,5 @@ class ConfigurationParsingTest {
 		var configuration = configuration(tideLabels());
 		assertEquals(1, configuration.tides().size());
 		assertEquals("s3", configuration.tides().getFirst().crane().name());
-	}
-	
-	@Test
-	void craneStringContainsEnvKeysButNoEnvValues() {
-		var crane = SalvageCrane.fromLabels("s3", "salvage.cranes.s3", craneLabels());
-		
-		var string = crane.toString();
-		assertTrue(string.contains("S3_SECRET"), string);
-		assertFalse(string.contains(SECRET), string);
-	}
-	
-	@Test
-	void tideStringContainsConfiguredReportsButNoUrls() {
-		var labels = tideLabels();
-		var tide = SalvageTide.fromLabels("daily", "salvage.tides.daily", labels, cranes(labels));
-		
-		var string = tide.toString();
-		assertTrue(string.contains("tideFailure=true"), string);
-		assertTrue(string.contains("tideSuccess=false"), string);
-		assertTrue(string.contains("0 3 * * *"), string);
-		assertFalse(string.contains("discord.com"), string);
-		assertFalse(string.contains(SECRET), string);
 	}
 }

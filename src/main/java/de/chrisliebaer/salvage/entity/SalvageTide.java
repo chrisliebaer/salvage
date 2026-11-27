@@ -106,22 +106,10 @@ public record SalvageTide(String name, SalvageCrane crane, GroupingMode grouping
 				throw new IllegalArgumentException("tried to construct tide '" + name + "', but label '" + maxConcurrentLabel + "' has value '" + maxConcurrentValue
 						+ "', which is not an integer", e);
 			}
-			if (maxConcurrent < 1)
-				throw new IllegalArgumentException("tried to construct tide '" + name + "', but label '" + maxConcurrentLabel + "' has value '" + maxConcurrentValue
-						+ "', which is less than 1");
 		}
 		
 		var reportingUrlStore = ReportingUrlStore.fromEnv(labels, prefix + ".report");
 		
 		return new SalvageTide(name, crane, groupingMode, cron, maxConcurrent, reportingUrlStore);
-	}
-	
-	/**
-	 * Contains only the name of {@link #crane()}, since the configuration of each crane is logged separately.
-	 */
-	@Override
-	public String toString() {
-		return "SalvageTide[name=" + name + ", crane=" + crane.name() + ", groupingMode=" + groupingMode + ", cron=" + cron.asString() + ", maxConcurrent=" + maxConcurrent
-				+ ", reportingUrlStore=" + reportingUrlStore + "]";
 	}
 }

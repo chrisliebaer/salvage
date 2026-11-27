@@ -42,9 +42,6 @@ public record ReportingUrlStore(Optional<URI> tideSuccess, Optional<URI> tideFai
 		}
 	}
 	
-	/**
-	 * The exception message contains only the reason and the index of the parse error, since the URL can contain a secret like a webhook token.
-	 */
 	private static Optional<URI> parse(Map<String, String> labels, String label) {
 		var url = labels.get(label);
 		if (url == null)
@@ -53,16 +50,7 @@ public record ReportingUrlStore(Optional<URI> tideSuccess, Optional<URI> tideFai
 		try {
 			return Optional.of(new URI(url));
 		} catch (URISyntaxException e) {
-			throw new IllegalArgumentException("label '" + label + "' contains a malformed URL: " + e.getReason() + " at index " + e.getIndex());
+			throw new IllegalArgumentException("label '" + label + "' contains a malformed URL", e);
 		}
-	}
-	
-	/**
-	 * Contains only which URLs are configured, since URLs like Discord webhook URLs contain a secret token.
-	 */
-	@Override
-	public String toString() {
-		return "ReportingUrlStore[tideSuccess=" + tideSuccess.isPresent() + ", tideFailure=" + tideFailure.isPresent() + ", volumeSuccess=" + volumeSuccess.isPresent()
-				+ ", volumeFailure=" + volumeFailure.isPresent() + ", method=" + method + "]";
 	}
 }

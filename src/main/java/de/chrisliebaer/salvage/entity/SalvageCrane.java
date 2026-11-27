@@ -2,7 +2,6 @@ package de.chrisliebaer.salvage.entity;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.TreeSet;
 
 public record SalvageCrane(String name, String image, boolean pullOnRun, Map<String, String> env, Map<String, String> mounts, int maxConcurrent) {
 	
@@ -18,14 +17,7 @@ public record SalvageCrane(String name, String image, boolean pullOnRun, Map<Str
 		if (image == null)
 			throw new IllegalArgumentException("tried to construct crane '" + name + "', but no image was specified in label '" + imageLabel + "'");
 		
-		var pullOnRunLabel = prefix + LABEL_PULL_ON_RUN;
-		var pullOnRun = switch (labels.get(pullOnRunLabel)) {
-			case null -> false;
-			case "true" -> true;
-			case "false" -> false;
-			case String value -> throw new IllegalArgumentException("tried to construct crane '" + name + "', but label '" + pullOnRunLabel + "' has value '" + value
-					+ "', allowed values are [true, false]");
-		};
+		var pullOnRun = Boolean.parseBoolean(labels.get(prefix + LABEL_PULL_ON_RUN));
 		
 		var env = new HashMap<String, String>();
 		var mounts = new HashMap<String, String>();
@@ -44,28 +36,9 @@ public record SalvageCrane(String name, String image, boolean pullOnRun, Map<Str
 		}
 		
 		var maxConcurrent = Integer.MAX_VALUE;
-		var maxConcurrentLabel = prefix + LABEL_SALVAGE_MAX_CONCURRENT;
-		var maxConcurrentValue = labels.get(maxConcurrentLabel);
-		if (maxConcurrentValue != null) {
-			try {
-				maxConcurrent = Integer.parseInt(maxConcurrentValue);
-			} catch (NumberFormatException e) {
-				throw new IllegalArgumentException("tried to construct crane '" + name + "', but label '" + maxConcurrentLabel + "' has value '" + maxConcurrentValue
-						+ "', which is not an integer", e);
-			}
-			if (maxConcurrent < 1)
-				throw new IllegalArgumentException("tried to construct crane '" + name + "', but label '" + maxConcurrentLabel + "' has value '" + maxConcurrentValue
-						+ "', which is less than 1");
-		}
+		try {
+			maxConcurrent = Integer.parseInt(labels.get(prefix + LABEL_SALVAGE_MAX_CONCURRENT));
+		} catch (NumberFormatException ignore) {}
 		return new SalvageCrane(name, image, pullOnRun, env, mounts, maxConcurrent);
-	}
-	
-	/**
-	 * Contains only the keys of {@link #env()}, since env values contain secrets like storage credentials.
-	 */
-	@Override
-	public String toString() {
-		return "SalvageCrane[name=" + name + ", image=" + image + ", pullOnRun=" + pullOnRun + ", envKeys=" + new TreeSet<>(env.keySet()) + ", mounts=" + mounts
-				+ ", maxConcurrent=" + maxConcurrent + "]";
 	}
 }

@@ -19,31 +19,16 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 @Log4j2
 public class WebhookReporter implements CaptainHook {
 	
 	private static final String AVATAR_URL = "https://raw.githubusercontent.com/chrisliebaer/salvage/master/logo.png";
 	private static final int MAX_EXCEPTION_LENGTH = 3000;
-	
-	/**
-	 * Maximum length of the description of a discord embed.
-	 */
-	private static final int DISCORD_DESCRIPTION_LIMIT = 4096;
-	
-	/**
-	 * Maximum length of a field value of a discord embed.
-	 */
-	private static final int DISCORD_FIELD_VALUE_LIMIT = 1024;
-	
-	/**
-	 * Maximum length of the text that a template adds to a substituted value in the description.
-	 */
-	private static final int DESCRIPTION_TEMPLATE_TEXT_LIMIT = 100;
 	
 	/**
 	 * Maximum time from sending a webhook request until the response headers arrive.
@@ -119,7 +104,7 @@ public class WebhookReporter implements CaptainHook {
 		store.tideSuccess().ifPresent(uri -> {
 			var map = defaultMap();
 			map.put("tide", tide.name());
-			map.put("volumes", formatVolumes(volumes, DISCORD_DESCRIPTION_LIMIT - DESCRIPTION_TEMPLATE_TEXT_LIMIT));
+			map.put("volumes", volumes.stream().map(s -> "`" + s.name() + "`").collect(Collectors.joining(", ")));
 			map.put("duration", SalvageMain.formatDuration(duration));
 			
 			send(map, uri, TEMPLATE_TIDE_SUCCESS, "success of tide '" + tide.name() + "'");
@@ -149,13 +134,13 @@ public class WebhookReporter implements CaptainHook {
 			if (success.isEmpty()) {
 				map.put("success", "None");
 			} else {
-				map.put("success", formatVolumes(success, DISCORD_FIELD_VALUE_LIMIT));
+				map.put("success", success.stream().map(s -> "`" + s.name() + "`").collect(Collectors.joining(", ")));
 			}
 			
 			if (failure.isEmpty()) {
 				map.put("failure", "None");
 			} else {
-				map.put("failure", formatVolumes(failure, DISCORD_FIELD_VALUE_LIMIT));
+				map.put("failure", failure.stream().map(s -> "`" + s.name() + "`").collect(Collectors.joining(", ")));
 			}
 			
 			send(map, uri, TEMPLATE_TIDE_FAILURE_WITH_VOLUMES, "failure of tide '" + tide.name() + "'");
@@ -171,29 +156,6 @@ public class WebhookReporter implements CaptainHook {
 		if (text.length() <= maxLength)
 			return text;
 		return marker + text.substring(text.length() - maxLength + marker.length());
-	}
-	
-	/**
-	 * Formats the names of the given volumes as a list with at most the given length. The list ends with the number of omitted volumes if the names of all volumes
-	 * exceed the length.
-	 */
-	private static String formatVolumes(Collection<SalvageVolume> volumes, int maxLength) {
-		var names = volumes.stream().map(v -> "`" + v.name() + "`").toList();
-		var all = String.join(", ", names);
-		if (all.length() <= maxLength)
-			return all;
-		
-		var omittedReserve = (", " + names.size() + " more").length();
-		var shown = new ArrayList<String>();
-		var length = 0;
-		for (var name : names) {
-			length += (shown.isEmpty() ? 0 : ", ".length()) + name.length();
-			if (length + omittedReserve > maxLength)
-				break;
-			shown.add(name);
-		}
-		shown.add((names.size() - shown.size()) + " more");
-		return String.join(", ", shown);
 	}
 	
 	/**
