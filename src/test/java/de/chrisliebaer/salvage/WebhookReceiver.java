@@ -69,9 +69,6 @@ final class WebhookReceiver implements AutoCloseable {
 	private final HttpServer server;
 	private final LinkedBlockingQueue<Webhook> received = new LinkedBlockingQueue<>();
 	
-	/**
-	 * Errors of rejected webhook requests. The HTTP server only logs exceptions of handlers, so {@link #awaitExactly} throws these errors as assertion errors.
-	 */
 	private final LinkedBlockingQueue<RuntimeException> rejected = new LinkedBlockingQueue<>();
 	
 	WebhookReceiver() throws IOException {

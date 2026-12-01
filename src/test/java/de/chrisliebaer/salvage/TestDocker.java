@@ -33,8 +33,7 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * Docker daemon access for integration tests. Every container, volume and image that this class creates carries {@link #TEST_LABEL}, which
- * {@link #removeTestContainersAndVolumes()} and {@link #removeTestImages()} use to remove them again.
+ * Docker daemon access for integration tests. Every container, volume and image created by this class has the label {@link #TEST_LABEL}.
  */
 final class TestDocker implements AutoCloseable {
 	
@@ -108,8 +107,7 @@ final class TestDocker implements AutoCloseable {
 	}
 	
 	/**
-	 * Waits until docker has removed all crane containers of salvage. Crane containers use auto remove, so the removal can still be in progress after the crane has
-	 * exited.
+	 * Waits until docker has removed all crane containers of salvage.
 	 *
 	 * @param timeout maximum time to wait for the removal
 	 */
@@ -195,7 +193,7 @@ final class TestDocker implements AutoCloseable {
 		var allLabels = new HashMap<>(labels);
 		allLabels.putAll(TEST_LABELS);
 		
-		// sleep runs as PID 1 and ignores SIGTERM, SIGKILL avoids the stop timeout of docker
+		// sleep is the init process of the container and ignores SIGTERM, SIGKILL avoids the stop timeout of docker
 		var id = docker.createContainerCmd(CRANE_IMAGE)
 				.withName(name)
 				.withLabels(allLabels)
@@ -244,7 +242,7 @@ final class TestDocker implements AutoCloseable {
 	}
 	
 	/**
-	 * Creates a container that is never started and only serves to access the content of a volume.
+	 * Creates a container that is never started and is only used to access the content of a volume.
 	 */
 	private String createHelper(String volume) {
 		return docker.createContainerCmd(CRANE_IMAGE)
