@@ -114,8 +114,7 @@ public class FrameCallback implements ResultCallback<Frame> {
 	}
 	
 	/**
-	 * Blocks until the docker daemon has started the response of the request. Output that is written before the response starts is not part of the response, so an
-	 * attached container must only be started after this method returns.
+	 * Blocks until the connection to the output of the container is established.
 	 */
 	public void awaitStarted() throws Throwable {
 		if (!startedLatch.await(START_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS))
