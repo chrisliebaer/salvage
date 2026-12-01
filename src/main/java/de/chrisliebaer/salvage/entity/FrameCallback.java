@@ -9,9 +9,11 @@ import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Callback handler for consuming the output of a container or exec as lines. Allows to perform blocking operations on the started execution.
@@ -20,6 +22,8 @@ import java.util.concurrent.CountDownLatch;
  * when the stream ends.
  */
 public class FrameCallback implements ResultCallback<Frame> {
+	
+	private static final Duration START_TIMEOUT = Duration.ofMinutes(5);
 	
 	/**
 	 * Output stream of a container or exec.
@@ -110,11 +114,11 @@ public class FrameCallback implements ResultCallback<Frame> {
 	}
 	
 	/**
-	 * Blocks until the docker daemon has started the response of the request. Output that is written before the response starts is not part of the response, so an
-	 * attached container must only be started after this method returns.
+	 * Blocks until the connection to the output of the container is established.
 	 */
 	public void awaitStarted() throws Throwable {
-		startedLatch.await();
+		if (!startedLatch.await(START_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS))
+			throw new IllegalStateException("failed to connect to the output of the container within " + START_TIMEOUT.toMinutes() + " minutes");
 		
 		if (error != null) {
 			throw error;
