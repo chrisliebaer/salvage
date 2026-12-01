@@ -4,7 +4,6 @@ import com.github.dockerjava.api.DockerClient;
 import com.github.dockerjava.api.async.ResultCallback;
 import com.github.dockerjava.api.command.BuildImageResultCallback;
 import com.github.dockerjava.api.command.InspectContainerResponse;
-import com.github.dockerjava.api.exception.NotFoundException;
 import com.github.dockerjava.api.model.Bind;
 import com.github.dockerjava.api.model.Event;
 import com.github.dockerjava.api.model.EventType;
@@ -23,6 +22,7 @@ import java.io.IOException;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -51,6 +51,8 @@ final class TestDocker implements AutoCloseable {
 	 * Mount point of volumes in workload and helper containers. The crane image does not contain this path, so docker does not copy image content into the volume.
 	 */
 	private static final String DATA_PATH = "/data";
+	
+	private static final Duration CRANE_REMOVAL_POLL_DELAY = Duration.ofMillis(100);
 	
 	private final DockerClient docker;
 	
@@ -87,30 +89,37 @@ final class TestDocker implements AutoCloseable {
 			docker.removeImageCmd(image.getId()).withForce(true).exec();
 	}
 	
-	/**
-	 * Removes all test containers, all crane containers of salvage and all test volumes.
-	 */
 	void removeTestContainersAndVolumes() {
+		try {
+			awaitCraneRemoval(Duration.ofSeconds(30));
+		} catch (InterruptedException e) {
+			throw new IllegalStateException("interrupted while waiting for removal of crane containers", e);
+		}
+		
 		var containers = docker.listContainersCmd()
 				.withShowAll(true)
 				.withLabelFilter(List.of(TEST_LABEL))
 				.exec();
-		var cranes = docker.listContainersCmd()
-				.withShowAll(true)
-				.withLabelFilter(List.of(SalvageService.SALVAGE_ENTITY_LABEL))
-				.exec();
 		for (var container : containers)
 			docker.removeContainerCmd(container.getId()).withForce(true).exec();
-		for (var crane : cranes) {
-			try {
-				docker.removeContainerCmd(crane.getId()).withForce(true).exec();
-			} catch (NotFoundException ignore) {
-				// crane containers use auto remove, docker might have removed the container after it was listed
-			}
-		}
 		
 		for (var volume : docker.listVolumesCmd().withFilter("label", List.of(TEST_LABEL)).exec().getVolumes())
 			docker.removeVolumeCmd(volume.getName()).exec();
+	}
+	
+	/**
+	 * Waits until docker has removed all crane containers of salvage. Crane containers use auto remove, so the removal can still be in progress after the crane has
+	 * exited.
+	 *
+	 * @param timeout maximum time to wait for the removal
+	 */
+	void awaitCraneRemoval(Duration timeout) throws InterruptedException {
+		var deadline = System.nanoTime() + timeout.toNanos();
+		while (!docker.listContainersCmd().withShowAll(true).withLabelFilter(List.of(SalvageService.SALVAGE_ENTITY_LABEL)).exec().isEmpty()) {
+			if (System.nanoTime() > deadline)
+				throw new IllegalStateException("crane containers have not been removed within " + timeout);
+			Thread.sleep(CRANE_REMOVAL_POLL_DELAY.toMillis());
+		}
 	}
 	
 	/**

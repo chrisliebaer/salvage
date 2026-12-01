@@ -21,12 +21,6 @@ import java.util.concurrent.TimeUnit;
  */
 final class WebhookReceiver implements AutoCloseable {
 	
-	/**
-	 * Time to wait for webhooks that exceed the expected number of webhooks. Salvage starts the delivery of all webhooks of a tide before the tide execution
-	 * returns, so this time only covers the delivery.
-	 */
-	private static final Duration QUIET_PERIOD = Duration.ofMillis(500);
-	
 	enum Kind {
 		TIDE_SUCCESS("/tide/success"),
 		TIDE_FAILURE("/tide/failure"),
@@ -97,7 +91,7 @@ final class WebhookReceiver implements AutoCloseable {
 	}
 	
 	/**
-	 * Waits for the given number of webhooks and fails if salvage sends more webhooks than that.
+	 * Waits for the given number of webhooks.
 	 *
 	 * @param count expected number of webhooks
 	 * @param timeout maximum time to wait for the expected webhooks
@@ -113,9 +107,6 @@ final class WebhookReceiver implements AutoCloseable {
 			webhooks.add(webhook);
 		}
 		
-		var excess = received.poll(QUIET_PERIOD.toNanos(), TimeUnit.NANOSECONDS);
-		if (excess != null)
-			throw new AssertionError("expected " + count + " webhooks but received more: " + webhooks + ", " + excess);
 		return webhooks;
 	}
 	

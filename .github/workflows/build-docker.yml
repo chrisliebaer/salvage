@@ -67,7 +67,7 @@ jobs:
       - name: Build and Publish Docker Image
         if: ${{ github.event_name == 'pull_request' }}
         run: |
-          gradle jibDockerBuild \
+          ./gradlew jibDockerBuild \
             -Djib.to.tags="${{ steps.meta.outputs.tags }}" \
             -Djib.container.labels="${{ steps.meta.outputs.labels }}" \
             -Djib.console=plain \
@@ -76,7 +76,7 @@ jobs:
       - name: Build and Publish Docker Image
         if: ${{ github.event_name == 'push' }}
         run: |
-          gradle jib \
+          ./gradlew jib \
             -Djib.to.tags="${{ steps.meta.outputs.tags }}" \
             -Djib.container.labels="${{ steps.meta.outputs.labels }}" \
             -Djib.console=plain \
