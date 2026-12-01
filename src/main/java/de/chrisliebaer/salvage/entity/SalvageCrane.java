@@ -12,9 +12,10 @@ public record SalvageCrane(String name, String image, boolean pullOnRun, Map<Str
 	private static final String LABEL_SALVAGE_MAX_CONCURRENT = ".maxConcurrent";
 	
 	public static SalvageCrane fromLabels(String name, String prefix, Map<String, String> labels) {
-		var image = labels.get(prefix + LABEL_SALVAGE_IMAGE_SUFFIX);
+		var imageLabel = prefix + LABEL_SALVAGE_IMAGE_SUFFIX;
+		var image = labels.get(imageLabel);
 		if (image == null)
-			throw new IllegalArgumentException("tried to construct crane '" + name + "', but no image was specified");
+			throw new IllegalArgumentException("tried to construct crane '" + name + "', but no image was specified in label '" + imageLabel + "'");
 		
 		var pullOnRun = Boolean.parseBoolean(labels.get(prefix + LABEL_PULL_ON_RUN));
 		

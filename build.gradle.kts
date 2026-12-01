@@ -57,10 +57,10 @@ dependencies {
 	implementation("com.google.guava:guava:33.5.0-jre")
 	implementation("org.apache.commons:commons-text:1.15.0")
 	
-	val log4j2 = "2.17.2"
+	val log4j2 = "2.26.1"
 	implementation("org.apache.logging.log4j:log4j-api:$log4j2")
 	implementation("org.apache.logging.log4j:log4j-core:$log4j2")
-	implementation("org.apache.logging.log4j:log4j-slf4j-impl:$log4j2")
+	implementation("org.apache.logging.log4j:log4j-slf4j2-impl:$log4j2")
 	
 	// for interacting with docker daemon
 	val docker = "3.7.0"

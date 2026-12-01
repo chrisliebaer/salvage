@@ -6,7 +6,7 @@ import de.chrisliebaer.salvage.entity.SalvageCrane;
 import de.chrisliebaer.salvage.entity.SalvageVolume;
 import de.chrisliebaer.salvage.reporting.TideLog;
 import de.chrisliebaer.salvage.reporting.VolumeLog;
-import lombok.extern.slf4j.Slf4j;
+import lombok.extern.log4j.Log4j2;
 import org.apache.logging.log4j.ThreadContext;
 
 import java.util.ArrayList;
@@ -20,7 +20,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadFactory;
 
-@Slf4j
+@Log4j2
 public class BackupOperation implements AutoCloseable {
 	
 	private final Object lock = new Object();
@@ -85,8 +85,10 @@ public class BackupOperation implements AutoCloseable {
 						it.remove();
 						var volumeLog = tideLog.getVolumeLog(volume, crane);
 						log.trace("found instance crane '{}' for volume '{}', deploying", crane.name(), volume.name());
+						var context = ThreadContext.getImmutableContext();
 						var future = completionService.submit(() -> {
 							try {
+								ThreadContext.putAll(context);
 								ThreadContext.put("volume", volume.name());
 								log.info("starting backup for volume '{}' on crane '{}'", volume.name(), crane.name());
 								backupVolume(volume, crane, volumeLog);
@@ -96,7 +98,7 @@ public class BackupOperation implements AutoCloseable {
 									semaphore.release();
 									lock.notifyAll();
 								}
-								ThreadContext.remove("volume");
+								ThreadContext.clearMap();
 							}
 							return null;
 						});

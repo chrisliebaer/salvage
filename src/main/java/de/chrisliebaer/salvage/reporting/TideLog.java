@@ -5,9 +5,11 @@ import de.chrisliebaer.salvage.entity.SalvageTide;
 import de.chrisliebaer.salvage.entity.SalvageVolume;
 import lombok.Getter;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -31,7 +33,7 @@ public class TideLog {
 	private final CaptainHook hook;
 	
 	private FinishState tideState = FinishState.UNKNOWN;
-	private String message = "No message has been reported by tide";
+	private final List<String> failures = new ArrayList<>();
 	
 	public TideLog(SalvageTide tide, CaptainHook hook) {
 		this.tide = tide;
@@ -59,32 +61,33 @@ public class TideLog {
 	public void success() {
 		stopWatch.stop();
 		if (tideState != FinishState.UNKNOWN)
-			throw new IllegalStateException("Volume state has already been set to '" + tideState + "'");
+			throw new IllegalStateException("Tide state has already been set to '" + tideState + "'");
 		tideState = FinishState.SUCCESS;
 	}
 	
+	/**
+	 * Records a failure of the tide. A tide can record several failures, the tide result contains all of them.
+	 */
 	public void failure(String message) {
 		stopWatch.stop();
-		if (tideState != FinishState.UNKNOWN)
-			throw new IllegalStateException("Volume state has already been set to '" + tideState + "'");
+		if (tideState == FinishState.SUCCESS)
+			throw new IllegalStateException("Tide state has already been set to '" + tideState + "'");
 		
 		tideState = FinishState.FAILURE;
-		this.message = message;
+		failures.add(message);
 	}
 	
 	public void failure(Throwable e) {
-		stopWatch.stop();
-		var s = e.getMessage();
-		if (s == null || s.isBlank())
-			s = e.getClass().getSimpleName();
-		failure(s);
+		failure(CauseChain.describe(e));
 	}
 	
 	public TideResult tideResult() {
-		// if all volumes are successful, the tide state is reported, otherwise the volume dictates the tide state
-		return findMostSevereVolumeLog()
-				.map(volumeLog -> new TideResult(FinishState.FAILURE, "volume backup '" + volumeLog.volume().name() + "' reported: " + volumeLog.message()))
-				.orElse(new TideResult(tideState, message));
+		// the tide fails if the tide recorded failures or if any volume is not successful
+		var messages = new ArrayList<>(failures);
+		findMostSevereVolumeLog().ifPresent(volumeLog -> messages.add("volume backup '" + volumeLog.volume().name() + "' reported: " + volumeLog.message()));
+		if (messages.isEmpty())
+			return new TideResult(tideState, "No message has been reported by tide");
+		return new TideResult(FinishState.FAILURE, String.join("\n\n", messages));
 	}
 	
 	public Collection<VolumeLog> volumeLogs() {

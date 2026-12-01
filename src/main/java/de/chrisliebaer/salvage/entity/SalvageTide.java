@@ -6,10 +6,10 @@ import com.cronutils.model.definition.CronDefinitionBuilder;
 import com.cronutils.model.time.ExecutionTime;
 import com.cronutils.parser.CronParser;
 
-import java.net.URISyntaxException;
 import java.time.ZonedDateTime;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.TreeSet;
 
 /**
  * A tide defines a common set of volumes that will be backed up at the same time. This allows salvage to minimize container downtime by shutting down containers only
@@ -49,7 +49,7 @@ public record SalvageTide(String name, SalvageCrane crane, GroupingMode grouping
 				case "individual" -> INDIVIDUAL;
 				case "smart" -> SMART;
 				case "project" -> PROJECT;
-				default -> throw new IllegalArgumentException("Unknown grouping mode: " + value);
+				default -> throw new IllegalArgumentException("unknown grouping mode '" + value + "', allowed values are [individual, smart, project]");
 			};
 		}
 	}
@@ -64,39 +64,52 @@ public record SalvageTide(String name, SalvageCrane crane, GroupingMode grouping
 	}
 	
 	public static SalvageTide fromLabels(String name, String prefix, Map<String, String> labels, HashMap<String, SalvageCrane> cranes) {
-		var cronExpression = labels.get(prefix + LABEL_TIDE_CRON_SUFFIX);
+		var cronLabel = prefix + LABEL_TIDE_CRON_SUFFIX;
+		var cronExpression = labels.get(cronLabel);
 		if (cronExpression == null)
-			throw new IllegalArgumentException("tried to construct tide '" + name + "', but no cron expression was found");
-		var cron = UNIX_CRONTAB_PARSER.parse(cronExpression).validate();
+			throw new IllegalArgumentException("tried to construct tide '" + name + "', but no cron expression was found in label '" + cronLabel + "'");
+		Cron cron;
+		try {
+			cron = UNIX_CRONTAB_PARSER.parse(cronExpression).validate();
+		} catch (IllegalArgumentException e) {
+			throw new IllegalArgumentException("tried to construct tide '" + name + "', but label '" + cronLabel + "' has invalid cron expression '" + cronExpression + "'", e);
+		}
 		
-		var craneName = labels.get(prefix + LABEL_TIDE_CRANE_SUFFIX);
+		var craneLabel = prefix + LABEL_TIDE_CRANE_SUFFIX;
+		var craneName = labels.get(craneLabel);
 		if (craneName == null)
-			throw new IllegalArgumentException("tried to construct tide '" + name + "', but no crane image was specified");
+			throw new IllegalArgumentException("tried to construct tide '" + name + "', but no crane was specified in label '" + craneLabel + "'");
 		
 		var crane = cranes.get(craneName);
 		if (crane == null)
-			throw new IllegalArgumentException("tried to construct tide '" + name + "', but crane '" + craneName + "' is not known");
+			throw new IllegalArgumentException("tried to construct tide '" + name + "', but crane '" + craneName + "' in label '" + craneLabel + "' is not known, known cranes are "
+					+ new TreeSet<>(cranes.keySet()));
 		
-		var grouping = labels.get(prefix + LABEL_TIDE_GROUPING_SUFFIX);
+		var groupingLabel = prefix + LABEL_TIDE_GROUPING_SUFFIX;
+		var grouping = labels.get(groupingLabel);
 		if (grouping == null)
-			throw new IllegalArgumentException("tried to construct tide '" + name + "', but no grouping mode was specified");
+			throw new IllegalArgumentException("tried to construct tide '" + name + "', but no grouping mode was specified in label '" + groupingLabel + "'");
+		GroupingMode groupingMode;
+		try {
+			groupingMode = GroupingMode.fromString(grouping);
+		} catch (IllegalArgumentException e) {
+			throw new IllegalArgumentException("tried to construct tide '" + name + "', but label '" + groupingLabel + "' is invalid", e);
+		}
 		
 		int maxConcurrent = Integer.MAX_VALUE;
-		try {
-			var s = labels.get(prefix + LABEL_TIDE_MAX_CONCURRENT_SUFFIX);
-			if (s != null)
-				maxConcurrent = Integer.parseInt(s);
-		} catch (NumberFormatException ignore) {
-			throw new IllegalArgumentException("tried to construct tide '" + name + "', but maxConcurrent is not a number");
+		var maxConcurrentLabel = prefix + LABEL_TIDE_MAX_CONCURRENT_SUFFIX;
+		var maxConcurrentValue = labels.get(maxConcurrentLabel);
+		if (maxConcurrentValue != null) {
+			try {
+				maxConcurrent = Integer.parseInt(maxConcurrentValue);
+			} catch (NumberFormatException e) {
+				throw new IllegalArgumentException("tried to construct tide '" + name + "', but label '" + maxConcurrentLabel + "' has value '" + maxConcurrentValue
+						+ "', which is not an integer", e);
+			}
 		}
 		
-		ReportingUrlStore reportingUrlStore;
-		try {
-			reportingUrlStore = ReportingUrlStore.fromEnv(labels, prefix + ".report");
-		} catch (URISyntaxException e) {
-			throw new IllegalArgumentException("tried to construct tide '" + name + "', but reporting url is malformed", e);
-		}
+		var reportingUrlStore = ReportingUrlStore.fromEnv(labels, prefix + ".report");
 		
-		return new SalvageTide(name, crane, GroupingMode.fromString(grouping), cron, maxConcurrent, reportingUrlStore);
+		return new SalvageTide(name, crane, groupingMode, cron, maxConcurrent, reportingUrlStore);
 	}
 }

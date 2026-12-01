@@ -9,7 +9,7 @@ import de.chrisliebaer.salvage.entity.SalvageTide;
 import de.chrisliebaer.salvage.entity.SalvageVolume;
 import lombok.Getter;
 import lombok.ToString;
-import lombok.extern.slf4j.Slf4j;
+import lombok.extern.log4j.Log4j2;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -22,7 +22,7 @@ import java.util.function.Predicate;
  * that need to be touched during backup. Depending on the grouping mode, traversal will be done while ignoring certain edges in the resulting graph, leading to different
  * backup groups. While each volume is guaranteed to be part of exactly one group, a container can be part of multiple groups, depending on the grouping mode.
  */
-@Slf4j
+@Log4j2
 public final class BackupGrouping {
 	
 	private final List<SalvageContainer> containers;

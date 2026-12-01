@@ -4,16 +4,19 @@ import com.github.dockerjava.api.DockerClient;
 import com.github.dockerjava.api.command.InspectContainerResponse;
 import de.chrisliebaer.salvage.entity.SalvageContainer;
 import lombok.AllArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import lombok.extern.log4j.Log4j2;
 
+import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * This class is responsible for changing and maintaining the state of containers during backups. It implements AutoCloseable to be able to roll back the state of
  * containers in all cases.
  */
-@Slf4j
+@Log4j2
 @AllArgsConstructor
 public class StateTransaction implements AutoCloseable {
 	
@@ -35,17 +38,29 @@ public class StateTransaction implements AutoCloseable {
 		if (affectedContainers.isEmpty())
 			return;
 		
-		log.warn("found {} containers in backup state, assuming failure and rolling back container state", affectedContainers.size());
-		for (var entry : affectedContainers.entrySet()) {
-			var container = entry.getKey();
-			var state = entry.getValue();
-			log.debug("rolling back container {}", container.name());
+		var containers = List.copyOf(affectedContainers.keySet());
+		log.warn("found {} containers in backup state, assuming failure and rolling back container state: {}", containers.size(), names(containers));
+		
+		// restore every container, even if some fail, to leave as few containers as possible in backup state
+		var failures = new ArrayList<Throwable>();
+		for (var container : containers) {
+			log.info("rolling back container {}", container.name());
 			try {
 				restore(container);
 			} catch (Throwable e) {
-				throw new IllegalStateException("failed to roll back container state for container " + container.name(), e);
+				failures.add(new IllegalStateException("failed to roll back container state for container '" + container.name() + "'", e));
 			}
 		}
+		
+		if (!failures.isEmpty()) {
+			var exception = new IllegalStateException("failed to roll back container state for " + failures.size() + " of " + containers.size() + " containers");
+			failures.forEach(exception::addSuppressed);
+			throw exception;
+		}
+	}
+	
+	private static String names(List<SalvageContainer> containers) {
+		return containers.stream().map(SalvageContainer::name).collect(Collectors.joining(", "));
 	}
 	
 	public void prepare(SalvageContainer container) throws InterruptedException {
@@ -68,28 +83,31 @@ public class StateTransaction implements AutoCloseable {
 		
 		// abort, rather than perform backup with container in unknown state
 		if (state.getRestarting()) {
-			throw new IllegalStateException("container '" + container.name() + "' has not reached stable state after " + RETRY_COUNT + " retries");
+			throw new IllegalStateException("container '" + container.name() + "' has not reached stable state after " + RETRY_COUNT + " retries (status: " + state.getStatus() + ")");
 		}
 		
-		// run preperation command if container has one and is running (not paused)
+		// run preparation command if container has one and is running (not paused)
 		boolean preCommandRun = false;
 		if (container.commandPre().isPresent() && state.getRunning() && !state.getPaused()) {
 			var command = container.commandPre().get();
-			log.debug("running preperation command '{}' on container {}", command, container.name());
+			log.info("running preparation command '{}' on container {}", command, container.name());
 			long exitCode;
 			try {
 				exitCode = command.run(docker, container);
 			} catch (Throwable e) {
-				throw new IllegalStateException("preperation command '" + command + "' failed on container '" + container.name() + "'", e);
+				throw new IllegalStateException("preparation command '" + command + "' failed on container '" + container.name() + "'", e);
 			}
 			
 			if (container.exitCodeBehaviour().check(exitCode)) {
-				log.debug("preperation command '{}' on container {} exited with code {}", command, container.name(), exitCode);
+				log.info("preparation command '{}' on container {} exited with code {}", command, container.name(), exitCode);
 			} else {
-				throw new IllegalStateException("preperation command '" + command + "' on container '" + container.name() + "' exited with code " + exitCode);
+				throw new IllegalStateException("preparation command '" + command + "' on container '" + container.name() + "' exited with code " + exitCode
+						+ " (exit code behaviour: " + container.exitCodeBehaviour() + ")");
 			}
 			
 			preCommandRun = true;
+		} else if (container.commandPre().isPresent()) {
+			log.info("container {} is not running or is paused (status: {}), skipping preparation and post command", container.name(), state.getStatus());
 		}
 		
 		
@@ -106,25 +124,37 @@ public class StateTransaction implements AutoCloseable {
 					if (state.getPaused()) {
 						throw new IllegalStateException("container '" + container.name() + "' is paused, cannot stop");
 					}
-					log.debug("stopping container {}", container.name());
-					docker.stopContainerCmd(container.id()).exec();
+					log.info("stopping container {}", container.name());
+					try {
+						docker.stopContainerCmd(container.id()).exec();
+					} catch (Throwable e) {
+						throw new IllegalStateException("failed to stop container '" + container.name() + "'", e);
+					}
 					
 					restoreFn = (d, c) -> {
-						log.debug("starting container {}", c.name());
+						log.info("starting container {}", c.name());
 						d.startContainerCmd(c.id()).exec();
 					};
+				} else {
+					log.debug("container {} is not running (status: {}), skipping stop", container.name(), state.getStatus());
 				}
 			}
 			case PAUSE -> {
 				// if container is running, we need to pause it (otherwise we don't need to do anything)
 				if (state.getRunning() && !state.getPaused()) {
-					log.debug("pausing container {}", container.name());
-					docker.pauseContainerCmd(container.id()).exec();
+					log.info("pausing container {}", container.name());
+					try {
+						docker.pauseContainerCmd(container.id()).exec();
+					} catch (Throwable e) {
+						throw new IllegalStateException("failed to pause container '" + container.name() + "'", e);
+					}
 					
 					restoreFn = (d, c) -> {
-						log.debug("unpausing container {}", c.name());
+						log.info("unpausing container {}", c.name());
 						d.unpauseContainerCmd(c.id()).exec();
 					};
+				} else {
+					log.debug("container {} is not running or is already paused (status: {}), skipping pause", container.name(), state.getStatus());
 				}
 			}
 		}
@@ -135,17 +165,27 @@ public class StateTransaction implements AutoCloseable {
 	
 	public void restore(SalvageContainer container) throws Throwable {
 		var affected = affectedContainers.remove(container);
-		affected.restoreFn().run(docker, container);
+		try {
+			affected.restoreFn().run(docker, container);
+		} catch (Throwable e) {
+			throw new IllegalStateException("failed to revert action " + container.action() + " on container '" + container.name() + "'", e);
+		}
 		
 		if (affected.preCommandRun() && container.commandPost().isPresent()) {
 			var command = container.commandPost().get();
-			log.debug("running post command '{}' on container {}", command, container.name());
-			var exitCode = command.run(docker, container);
+			log.info("running post command '{}' on container {}", command, container.name());
+			long exitCode;
+			try {
+				exitCode = command.run(docker, container);
+			} catch (Throwable e) {
+				throw new IllegalStateException("post command '" + command + "' failed on container '" + container.name() + "'", e);
+			}
+			
 			if (container.exitCodeBehaviour().check(exitCode)) {
-				log.debug("post command '{}' on container {} exited with code {}", command, container.name(), exitCode);
+				log.info("post command '{}' on container {} exited with code {}", command, container.name(), exitCode);
 			} else {
-				throw new IllegalStateException("post command '" + command + "' on container '" + container.name() + "' exited with code " + exitCode);
-				
+				throw new IllegalStateException("post command '" + command + "' on container '" + container.name() + "' exited with code " + exitCode
+						+ " (exit code behaviour: " + container.exitCodeBehaviour() + ")");
 			}
 		}
 	}
@@ -154,7 +194,7 @@ public class StateTransaction implements AutoCloseable {
 	 * This class is used to store the dynamic restore function for a container, depending on the action that was performed and which state it was in before.
 	 *
 	 * @param restoreFn     the restore function.
-	 * @param preCommandRun whether the preperation command was run, meaning that we also need to run the post command.
+	 * @param preCommandRun whether the preparation command was run, meaning that we also need to run the post command.
 	 */
 	private record AffectedContainer(RestoreFunction restoreFn, boolean preCommandRun) {}
 	

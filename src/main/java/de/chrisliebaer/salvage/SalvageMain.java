@@ -18,9 +18,11 @@ public enum SalvageMain {
 		var verbose = System.getenv("VERBOSE");
 		if (verbose != null) {
 			switch (verbose.toLowerCase(Locale.ROOT)) {
-				case "true", "1", "yes" -> Configurator.reconfigure(SalvageMain.class.getClassLoader().getResource("log4j2-verbose.xml").toURI());
+				case "true", "1", "yes" -> {
+					Configurator.reconfigure(SalvageMain.class.getClassLoader().getResource("log4j2-verbose.xml").toURI());
+					log.info("verbose logging enabled");
+				}
 			}
-			log.info("verbose logging enabled");
 		}
 		
 		var service = new SalvageService();

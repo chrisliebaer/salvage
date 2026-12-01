@@ -13,6 +13,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
@@ -66,7 +68,18 @@ final class WebhookReceiver implements AutoCloseable {
 		}
 	}
 	
+	/**
+	 * HTTP response of the receiver to a webhook.
+	 *
+	 * @param status HTTP status code
+	 * @param body response body, empty for no body
+	 */
+	record Response(int status, String body) {}
+	
+	private static final Response NO_CONTENT = new Response(204, "");
+	
 	private final HttpServer server;
+	private final Map<Kind, Response> responses = new ConcurrentHashMap<>();
 	private final LinkedBlockingQueue<Webhook> received = new LinkedBlockingQueue<>();
 	
 	private final LinkedBlockingQueue<RuntimeException> rejected = new LinkedBlockingQueue<>();
@@ -85,6 +98,13 @@ final class WebhookReceiver implements AutoCloseable {
 	URI uri(Kind kind) {
 		var address = server.getAddress();
 		return URI.create("http://" + address.getHostString() + ":" + address.getPort() + kind.path);
+	}
+	
+	/**
+	 * Configures the response to all following webhooks of the given kind. Without configuration, the receiver answers with {@code 204 No Content}.
+	 */
+	void respond(Kind kind, Response response) {
+		responses.put(kind, response);
 	}
 	
 	/**
@@ -115,7 +135,15 @@ final class WebhookReceiver implements AutoCloseable {
 			var kind = Kind.fromPath(exchange.getRequestURI().getPath());
 			var body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
 			received.add(new Webhook(kind, JsonParser.parseString(body).getAsJsonObject()));
-			exchange.sendResponseHeaders(204, -1);
+			
+			var response = responses.getOrDefault(kind, NO_CONTENT);
+			var responseBody = response.body().getBytes(StandardCharsets.UTF_8);
+			if (responseBody.length == 0) {
+				exchange.sendResponseHeaders(response.status(), -1);
+			} else {
+				exchange.sendResponseHeaders(response.status(), responseBody.length);
+				exchange.getResponseBody().write(responseBody);
+			}
 		}
 	}
 }
