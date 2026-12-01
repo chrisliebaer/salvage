@@ -46,7 +46,7 @@ public class WebhookReporter implements CaptainHook {
 	private static final int DESCRIPTION_TEMPLATE_TEXT_LIMIT = 100;
 	
 	/**
-	 * Maximum time from sending a webhook request until the response headers arrive.
+	 * Maximum time from sending a webhook request until the response headers are received.
 	 */
 	private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
 	
@@ -219,7 +219,7 @@ public class WebhookReporter implements CaptainHook {
 					.build();
 		}
 		
-		// the response is handled on a thread of the http client, which does not carry the thread context of the reporting thread
+		// the response is handled on a thread of the http client
 		var context = ThreadContext.getImmutableContext();
 		client.sendAsync(req, HttpResponse.BodyHandlers.ofString()).whenComplete((response, e) -> {
 			try (var ignored = CloseableThreadContext.putAll(context)) {

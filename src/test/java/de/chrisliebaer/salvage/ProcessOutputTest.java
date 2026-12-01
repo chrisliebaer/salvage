@@ -149,7 +149,7 @@ class ProcessOutputTest {
 		var callback = new FrameCallback((stream, line) -> lines.add(new Line(stream, line)));
 		var bytes = "Grüße\n".getBytes(StandardCharsets.UTF_8);
 		
-		// splits the two bytes of 'ü'
+		// splits the bytes of 'ü'
 		callback.onNext(new Frame(StreamType.STDOUT, Arrays.copyOfRange(bytes, 0, 3)));
 		callback.onNext(new Frame(StreamType.STDOUT, Arrays.copyOfRange(bytes, 3, bytes.length)));
 		callback.onComplete();

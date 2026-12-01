@@ -68,10 +68,6 @@ class ReportingIntegrationTest {
 		docker.removeTestContainersAndVolumes();
 	}
 
-	/**
-	 * The test crane image only exists on the docker daemon, so the pull fails while the image is present. The tide records the pull failure and continues, the
-	 * missing volume then fails the tide a second time.
-	 */
 	@Test
 	void pullFailureAndLaterFailureAreBothReported() throws Exception {
 		var setup = new TideSetup("individual", "crane says hello", 0, TARGET_VOLUME, List.of(SOURCE_VOLUME, MISSING_VOLUME));
