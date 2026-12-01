@@ -119,7 +119,7 @@ public class FrameCallback implements ResultCallback<Frame> {
 	 */
 	public void awaitStarted() throws Throwable {
 		if (!startedLatch.await(START_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS))
-			throw new IllegalStateException("docker daemon has not started the response within " + START_TIMEOUT.toMinutes() + " minutes");
+			throw new IllegalStateException("failed to connect to the output of the container within " + START_TIMEOUT.toMinutes() + " minutes");
 		
 		if (error != null) {
 			throw error;

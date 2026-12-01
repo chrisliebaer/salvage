@@ -527,7 +527,7 @@ public class SalvageService extends AbstractService {
 		var shortId = container.getId().substring(0, 12);
 		var names = container.getNames();
 		if (names.length == 0) {
-			log.warn("docker daemon returned container '{}' without name", container.getId());
+			log.warn("container '{}' has no name, using its id in log and error messages", container.getId());
 			return "'%s'".formatted(shortId);
 		}
 		return "'%s' (%s)".formatted(names[0], shortId);
