@@ -76,6 +76,20 @@ dependencies {
 	// for creating tar archive for uploading files to docker daemon
 	implementation("org.apache.commons:commons-compress:1.28.0")
 	implementation("com.google.code.gson:gson:2.13.2")
+	
+	testImplementation(platform("org.junit:junit-bom:5.14.5"))
+	testImplementation("org.junit.jupiter:junit-jupiter")
+	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+// the tests run salvage against the docker daemon of the environment and require exclusive use of that daemon
+tasks.test {
+	useJUnitPlatform()
+	environment("MACHINE", "salvage-test")
+	testLogging {
+		events("passed", "skipped", "failed")
+		exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+	}
 }
 
 // set encoding for all compilation passes

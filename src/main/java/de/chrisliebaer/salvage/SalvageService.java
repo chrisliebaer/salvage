@@ -73,6 +73,18 @@ public class SalvageService extends AbstractService {
 	}
 	
 	private void serviceThreadEntry() {
+		try {
+			initialize();
+		} catch (Throwable e) {
+			notifyFailed(e);
+			return;
+		}
+		
+		notifyStarted();
+		loop();
+	}
+	
+	private void initialize() throws IOException, InterruptedException {
 		try (var docker = createDefaultClient()) {
 			docker.pingCmd().exec();
 			
@@ -84,8 +96,7 @@ public class SalvageService extends AbstractService {
 			try {
 				ownContainer = docker.inspectContainerCmd(ownContainerId).exec();
 			} catch (NotFoundException e) {
-				notifyFailed(new IllegalStateException("failed to request own container from docker daemon", e));
-				return;
+				throw new IllegalStateException("failed to request own container from docker daemon", e);
 			}
 			
 			configuration = SalvageConfiguration.fromContainerInspect(ownContainer);
@@ -101,13 +112,26 @@ public class SalvageService extends AbstractService {
 						log.warn("failed to pull for crane '{}' image '{}', no existing image present, good luck", crane.name(), crane.image(), e);
 				}
 			}
-		} catch (Throwable e) {
-			notifyFailed(e);
-			return;
 		}
+	}
+	
+	/**
+	 * Initializes this service from the docker daemon and executes the given tide once on the calling thread. Integration tests use this method to execute a tide
+	 * without the cron schedule and without starting the service.
+	 *
+	 * @param tideName name of the tide to execute
+	 * @throws IllegalArgumentException if no tide with the given name is configured
+	 */
+	void executeTideOnce(String tideName) throws IOException, InterruptedException {
+		initialize();
+		var tide = configuration.tides().stream()
+				.filter(t -> t.name().equals(tideName))
+				.findFirst()
+				.orElseThrow(() -> new IllegalArgumentException("no tide named '" + tideName + "' is configured"));
 		
-		notifyStarted();
-		loop();
+		ThreadContext.put("tide", tide.name());
+		tideExceptionWrapped(tide, Instant.now());
+		ThreadContext.remove("tide");
 	}
 	
 	private void verifyCraneImage(DockerClient docker, SalvageCrane crane) throws InterruptedException, ImagePullFailedException {
