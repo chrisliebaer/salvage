@@ -524,10 +524,13 @@ public class SalvageService extends AbstractService {
 	 * @return name and short id of the given container, formatted for log messages and error messages
 	 */
 	private static String describeContainer(Container container) {
+		var shortId = container.getId().substring(0, 12);
 		var names = container.getNames();
-		if (names.length == 0)
-			throw new IllegalStateException("docker daemon returned container '" + container.getId() + "' without name");
-		return "'%s' (%s)".formatted(names[0], container.getId().substring(0, 12));
+		if (names.length == 0) {
+			log.warn("docker daemon returned container '{}' without name", container.getId());
+			return "'%s'".formatted(shortId);
+		}
+		return "'%s' (%s)".formatted(names[0], shortId);
 	}
 	
 	private record NextTideExecution(SalvageTide tide, ZonedDateTime time) {}
